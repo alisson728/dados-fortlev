@@ -1,0 +1,98 @@
+from pymodbus.client import ModbusTcpClient
+import time
+from datetime import datetime
+import csv
+import os
+import shutil
+
+# ================= CONFIG =================
+IP_DMix = "192.168.1.200"
+PORTA = 502
+
+REG1 = 0
+REG2 = 1
+REG3 = 2
+
+INTERVALO = 60
+
+ARQ_PRINCIPAL = "dados_principal.csv"   # NUNCA abrir
+ARQ_ABRIR = "dados_abrir.csv"           # Pode abrir no Excel
+# ==========================================
+
+
+def conectar():
+    while True:
+        try:
+            client = ModbusTcpClient(IP_DMix, port=PORTA, timeout=3)
+            if client.connect():
+                print("✅ Conectado ao DMIX")
+                return client
+            else:
+                print("⚠ Tentando conectar novamente...")
+        except:
+            print("⚠ Falha conexão, tentando novamente...")
+        time.sleep(5)
+
+
+def ler_reg(client, reg):
+    try:
+        rr = client.read_holding_registers(address=reg, count=1)
+        if rr.isError():
+            return None
+        return rr.registers[0]
+    except:
+        return None
+
+
+def criar_arquivo(nome):
+    if not os.path.exists(nome):
+        with open(nome, mode="w", newline="") as f:
+            writer = csv.writer(f, delimiter=";")
+            writer.writerow(["DataHora", "Reg0", "Reg1", "Reg2"])
+
+
+def sincronizar():
+    try:
+        shutil.copyfile(ARQ_PRINCIPAL, ARQ_ABRIR)
+        print("🔄 Arquivo de visualização sincronizado")
+    except:
+        # Excel provavelmente está aberto → ignora
+        pass
+
+
+# Criar arquivos
+criar_arquivo(ARQ_PRINCIPAL)
+criar_arquivo(ARQ_ABRIR)
+
+client = conectar()
+
+print("📊 Gravando a cada 1 minuto... CTRL+C para parar\n")
+
+while True:
+    try:
+        if not client.connected:
+            print("⚠ Conexão perdida... reconectando")
+            client = conectar()
+
+        v1 = ler_reg(client, REG1)
+        v2 = ler_reg(client, REG2)
+        v3 = ler_reg(client, REG3)
+
+        agora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        print(f"{agora} | Reg0: {v1} | Reg1: {v2} | Reg2: {v3}")
+
+        # Sempre grava no principal
+        with open(ARQ_PRINCIPAL, mode="a", newline="") as f:
+            writer = csv.writer(f, delimiter=";")
+            writer.writerow([agora, v1, v2, v3])
+
+        # Tenta manter arquivo de visualização sincronizado
+        sincronizar()
+
+    except Exception as e:
+        print("Erro:", e)
+        print("Reconectando...")
+        client = conectar()
+
+    time.sleep(INTERVALO)
